@@ -1,0 +1,921 @@
+ Arquitetura Transformer: Princípios de Design, Fundamentos Matemáticos e a Evolução nos Grandes Modelos de Linguagem
+Do Processamento Sequencial ao Paradigma de Atenção
+O processamento de linguagem natural e a modelagem de sequências eram historicamente dominados por arquiteturas recorrentes, como as Redes Neurais Recorrentes (RNNs) e as redes de Memória de Longo Prazo (LSTMs) [cite: 1, 2]. O princípio fundamental desses modelos residia no processamento sequencial passo a passo, onde o estado oculto no instante t (h 
+t
+​
+ ) era computado como uma função do estado oculto anterior (h 
+t−1
+​
+ ) e da entrada atual (x 
+t
+​
+ ) [cite: 3, 4]. Essa dependência linear do passado imediato impunha um gargalo computacional intransponível: a impossibilidade de paralelização das etapas de cálculo ao longo da dimensão temporal durante o treinamento [cite: 3, 4]. Em sequências longas, as restrições de memória limitavam o tamanho dos lotes de processamento, impedindo o aproveitamento das capacidades de paralelismo massivo das unidades de processamento gráfico (GPUs) [cite: 3, 4].
+Além do obstáculo computacional, as redes recorrentes sofriam de limitações representacionais severas [cite: 4, 5]. Embora mecanismos baseados em portas de esquecimento e canais de memória em LSTMs tenham mitigado o desvanecimento ou a explosão de gradientes, a influência de observações passadas decai progressivamente conforme a distância temporal aumenta [cite: 2, 4, 5]. Matematicamente, para que a informação de um token no início de uma sequência interaja com um token no final, ela deve trafegar por um caminho de comprimento linear O(n) em relação ao comprimento da sequência n [cite: 4, 6]. Esse longo trajeto expõe o sinal a sucessivas multiplicações matriciais que degradam a fidelidade da representação conceitual [cite: 7].
+As tentativas de contornar essas limitações por meio de redes convolucionais de sequência (como ConvS2S e ByteNet) permitiram a execução de convoluções em paralelo ao longo de todas as posições da sequência [cite: 1, 8]. Contudo, o comprimento do caminho de interação entre dois tokens distantes nessas redes ainda crescia de forma linear ou logarítmica, exigindo pilhas profundas de camadas convolucionais para estabelecer um campo receptivo global [cite: 8, 9, 10].
+A proposta da arquitetura Transformer eliminou por completo a recorrência e a convolução, estabelecendo um paradigma puramente baseado no mecanismo de auto-atenção (self-attention) [cite: 3, 11]. Com isso, o comprimento do caminho máximo para relacionar qualquer par de posições na sequência foi reduzido a uma complexidade constante O(1), otimizando o aprendizado de dependências de longo alcance e permitindo a paralelização completa de todas as posições do vetor de entrada durante o treinamento [cite: 4, 6, 8].
+O Mecanismo de Auto-Atenção (Self-Attention)
+Fundamentos de Query, Key e Value
+O mecanismo de auto-atenção opera mapeando um conjunto de vetores de consulta (Query), chaves (Key) e valores (Value) para um vetor de saída contextualizado [cite: 3, 12]. O processo assemelha-se a uma busca em um banco de dados estruturado, onde uma consulta (Q) é comparada com chaves de identificação (K) para recuperar os valores mais relevantes (V) associados a essas chaves [cite: 4, 13, 14].
+Para uma matriz de embeddings de entrada X∈R 
+T×d 
+model
+​
+ 
+ , onde T representa o comprimento da sequência e d 
+model
+​
+  a dimensão oculta do modelo, as projeções lineares para obter as consultas, chaves e valores são expressas por:
+Q=XW 
+Q
+ 
+K=XW 
+K
+ 
+V=XW 
+V
+ 
+Onde as matrizes de projeção aprendidas possuem as seguintes dimensões: W 
+Q
+ ∈R 
+d 
+model
+​
+ ×d 
+k
+​
+ 
+ , W 
+K
+ ∈R 
+d 
+model
+​
+ ×d 
+k
+​
+ 
+  e W 
+V
+ ∈R 
+d 
+model
+​
+ ×d 
+v
+​
+ 
+  [cite: 4, 15, 16]. O papel do Query é representar o token atual que busca estabelecer conexões contextuais com a sequência [cite: 14, 17]. O Key atua como o rótulo descritivo de cada token, permitindo que a similaridade com o Query correspondente seja mensurada [cite: 14, 17]. O Value carrega a representação semântica original do token que será integrada à saída após a ponderação baseada na compatibilidade entre Q e K [cite: 14, 17].
+Scaled Dot-Product Attention e Estabilidade de Gradiente
+Uma vez projetadas as representações de consultas, chaves e valores, a afinidade semântica entre cada par de tokens é quantificada por meio de um produto escalar [cite: 3, 16]. O mecanismo adotado pelo Transformer é o Scaled Dot-Product Attention, cuja formulação matemática matricial é definida como:
+Attention(Q,K,V)=softmax( 
+d 
+k
+​
+ 
+
+​
+ 
+QK 
+T
+ 
+​
+ )V
+A matriz de afinidade resultante do produto interno QK 
+T
+ ∈R 
+T×T
+  calcula o score de alinhamento não normalizado entre cada token da sequência [cite: 3, 16]. A inclusão do fator de escalonamento  
+d 
+k
+​
+ 
+
+​
+ 
+1
+​
+ , onde d 
+k
+​
+  denota a dimensão dos vetores de chaves, é crucial para a estabilidade do treinamento [cite: 3, 16].
+Matematicamente, sob a suposição de que as componentes de q (um vetor linha de Q) e k (um vetor linha de K) sejam variáveis aleatórias independentes com média 0 e variância 1, o produto escalar q⋅k=∑ 
+i=1
+d 
+k
+​
+ 
+​
+ q 
+i
+​
+ k 
+i
+​
+  terá média 0 e variância d 
+k
+​
+  [cite: 3]. Para valores elevados de d 
+k
+​
+ , a magnitude do produto escalar cresce, empurrando a função softmax para regiões de saturação com gradientes extremamente pequenos [cite: 3, 14, 18]. Ao dividir os scores por  
+d 
+k
+​
+ 
+
+​
+ , a variância do produto interno é controlada para retornar a 1, evitando o desvanecimento de gradientes durante a retropropagação [cite: 3, 14, 18].
+A tabela abaixo detalha o fluxo de transformações dimensionais aplicadas a uma sequência genérica durante o processamento do mecanismo de auto-atenção:
+Operação Matemática
+Entrada
+Operador / Projeção
+Saída
+Função no Fluxo de Informação
+Projeção de Queries
+X∈R 
+T×d 
+model
+​
+ 
+ 
+W 
+Q
+ ∈R 
+d 
+model
+​
+ ×d 
+k
+​
+ 
+ 
+Q∈R 
+T×d 
+k
+​
+ 
+ 
+Extração das características de consulta ativa para cada posição [cite: 4, 16].
+Projeção de Keys
+X∈R 
+T×d 
+model
+​
+ 
+ 
+W 
+K
+ ∈R 
+d 
+model
+​
+ ×d 
+k
+​
+ 
+ 
+K∈R 
+T×d 
+k
+​
+ 
+ 
+Construção dos perfis de busca e identificação temática [cite: 4, 16].
+Projeção de Values
+X∈R 
+T×d 
+model
+​
+ 
+ 
+W 
+V
+ ∈R 
+d 
+model
+​
+ ×d 
+v
+​
+ 
+ 
+V∈R 
+T×d 
+v
+​
+ 
+ 
+Codificação do conteúdo semântico a ser agregado contextualmente [cite: 4, 16].
+Produto Escalar de Afinidade
+Q∈R 
+T×d 
+k
+​
+ 
+ , K∈R 
+T×d 
+k
+​
+ 
+ 
+QK 
+T
+ 
+S∈R 
+T×T
+ 
+Avaliação cruzada de similaridade semântica não-normalizada [cite: 3, 16].
+Escalonamento e Softmax
+S∈R 
+T×T
+ 
+softmax( 
+d 
+k
+​
+ 
+
+​
+ 
+S
+​
+ )
+P∈R 
+T×T
+ 
+Distribuição probabilística de pesos de relevância contextual de cada token [cite: 16].
+Ponderação e Agregação
+P∈R 
+T×T
+ , V∈R 
+T×d 
+v
+​
+ 
+ 
+PV
+Z∈R 
+T×d 
+v
+​
+ 
+ 
+Fusão final dos conteúdos de acordo com a relevância calculada [cite: 16].
+Intuição Visual e Semântica do Processo de Atenção
+Visualmente, conforme demonstrado em animações de canais de referência como 3Blue1Brown e materiais do Jay Alammar, os tokens individuais são inicialmente mapeados em um espaço vetorial de alta dimensão, onde a proximidade geométrica reflete a proximidade semântica básica das palavras isoladas [cite: 19, 20, 21]. O bloco de atenção atua como uma força de atração dinâmica que desloca esses vetores de posição [cite: 20].
+Durante a multiplicação pela matriz de atenção normalizada pela softmax (P), cada vetor de embedding recebe frações dos vetores semânticos dos outros tokens ao seu redor [cite: 16]. Por exemplo, no processamento da frase "A agência bancária estava fechada", o vetor associado à palavra "bancária" envia uma forte assinatura de contexto financeiro para a palavra "agência", puxando o vetor resultante de "agência" para longe de representações associadas a "agência de publicidade" ou "agência espacial" [cite: 14]. O resultado do cálculo de auto-atenção é um conjunto de novos embeddings contextualizados, onde cada palavra carrega marcas semânticas precisas de sua vizinhança textual imediata e distante [cite: 14, 19].
+Atenção de Múltiplas Cabeças (Multi-Head Attention)
+Embora o mecanismo de auto-atenção simples consiga capturar relações, ele sofre de uma limitação representacional: a tendência de concentrar os pesos em uma única direção ou misturar as informações de forma homogênea [cite: 8, 10]. Para contornar essa restrição, o Transformer adota a atenção de múltiplas cabeças (Multi-Head Attention - MHA) [cite: 1, 8]. A premissa central é permitir que o modelo atenda simultaneamente a subespaços de representação projetados linearmente em diferentes posições [cite: 3, 14, 22].
+Em termos matemáticos, em vez de realizar uma única função de atenção com dimensões cheias, os dados são projetados em h cabeças de atenção independentes [cite: 1]. Cada uma das h cabeças aprende um conjunto distinto de projeções de consulta, chave e valor [cite: 1]. A formulação matemática do Multi-Head Attention é definida pelas seguintes equações:
+MultiHead(Q,K,V)=Concat(head 
+1
+​
+ ,head 
+2
+​
+ ,…,head 
+h
+​
+ )W 
+O
+ 
+head 
+i
+​
+ =Attention(QW 
+i
+Q
+​
+ ,KW 
+i
+K
+​
+ ,VW 
+i
+V
+​
+ )
+Onde os parâmetros de projeção para cada cabeça i possuem as seguintes dimensões:
+W 
+i
+Q
+​
+ ∈R 
+d 
+model
+​
+ ×d 
+k
+​
+ 
+  [cite: 3, 23]
+W 
+i
+K
+​
+ ∈R 
+d 
+model
+​
+ ×d 
+k
+​
+ 
+  [cite: 3, 23]
+W 
+i
+V
+​
+ ∈R 
+d 
+model
+​
+ ×d 
+v
+​
+ 
+  [cite: 3, 23]
+W 
+O
+ ∈R 
+hd 
+v
+​
+ ×d 
+model
+​
+ 
+  [cite: 23, 24]
+Para evitar o aumento do custo computacional do modelo, a dimensionalidade de cada cabeça é reduzida de forma inversamente proporcional ao número de cabeças [cite: 1]:
+d 
+k
+​
+ =d 
+v
+​
+ = 
+h
+d 
+model
+​
+ 
+​
+ 
+Isso significa que, com h cabeças ativas, o custo computacional total permanece equivalente ao da atenção de cabeça única configurada com a dimensão total d 
+model
+​
+  [cite: 1, 25].
+Análises de fundamentos matemáticos exploradas em cursos como o Stanford CS224n justificam essa divisão [cite: 15, 26]. Se considerarmos um conjunto de vetores de chaves {k 
+1
+​
+ ,…,k 
+n
+​
+ } amostrados de distribuições normais com covariâncias distintas e médias ortogonais, uma única cabeça de atenção tentando resolver múltiplas consultas simultaneamente gerará uma saída de alta variância e baixa seletividade [cite: 26]. Ao projetar o sinal em múltiplas cabeças independentes e calcular a média das saídas projetadas, o Multi-Head Attention atua como uma combinação estabilizadora de múltiplos modelos (ensemble) que reduz a variância do gradiente e do sinal de ativação, enriquecendo o mapeamento de características em subespaços de baixa dimensão [cite: 1, 26].
+Sistemas de Codificação Posicional (Positional Encoding)
+Codificação Posicional Sinusoidal
+Como o mecanismo de auto-atenção é baseado em produtos de matrizes e distribuições probabilísticas que dependem apenas de scores de similaridade semântica, ele é inerentemente invariante a permutações [cite: 18, 27, 28]. Sem uma alteração explícita na entrada, a ordenação dos tokens na sequência seria completamente perdida, fazendo com que frases como "O gato caçou o rato" e "O rato caçou o gato" gerassem exatamente as mesmas representações vetoriais intermediárias [cite: 18, 27].
+Para restaurar a sensibilidade à ordem temporal sem recorrer à recorrência, o Transformer original introduziu uma função de codificação posicional absoluta baseada em funções trigonométricas senoidais e cossenooidais de diferentes frequências [cite: 11, 27, 29]. Para uma posição pos na sequência e um índice de dimensão 2i no vetor de representação de dimensão d 
+model
+​
+ , a codificação posicional (PE) é definida de forma estática pelas equações:
+PE 
+(pos,2i)
+​
+ =sin( 
+10000 
+d 
+model
+​
+ 
+2i
+​
+ 
+ 
+pos
+​
+ )
+PE 
+(pos,2i+1)
+​
+ =cos( 
+10000 
+d 
+model
+​
+ 
+2i
+​
+ 
+ 
+pos
+​
+ )
+Essas funções de frequências geométricas geram padrões de ondas onde cada posição espacial obtém uma assinatura única [cite: 4, 27]. A escolha dessa formulação trigonométrica fundamenta-se na hipótese de que ela permitiria ao modelo aprender a atender por posições relativas, visto que para qualquer deslocamento fixo k, o vetor PE 
+pos+k
+​
+  pode ser expresso como uma função linear de PE 
+pos
+​
+  [cite: 4, 27]. Os vetores de codificação posicional resultantes são somados diretamente aos vetores de embedding dos tokens na base do codificador e decodificador [cite: 18, 22, 29].
+Codificação Posicional Rotativa (Rotary Position Embedding - RoPE)
+Com o advento de Large Language Models modernos, os sistemas de codificação posicional absoluta revelaram limitações, especialmente na dificuldade de extrapolação para sequências significativamente mais longas do que as vistas durante a fase de treinamento prévio [cite: 27, 30]. Nesse cenário, a codificação posicional rotativa (Rotary Position Embedding - RoPE) consolidou-se como o padrão em arquiteturas de ponta, como LLaMA, Qwen e DeepSeek [cite: 18, 30, 31].
+O RoPE incorpora informações posicionais no cálculo de atenção de forma multiplicativa, rotacionando os vetores de Query e Key no plano bidimensional para cada par de coordenadas no espaço de embeddings [cite: 30, 31, 32]. Matematicamente, o vetor de dimensão d é particionado em d/2 subespaços de duas dimensões [cite: 30, 33]. Para uma posição espacial m, a transformação rotativa de um vetor coluna x∈R 
+d
+  é expressa pelo produto matricial:
+RoPE(x,m)=R 
+Θ,m
+d
+​
+ x
+Onde R 
+Θ,m
+d
+​
+  é uma matriz diagonal em blocos ortogonais definida por:
+R 
+Θ,m
+d
+​
+ =diag(R 
+θ 
+1
+​
+ ,m
+​
+ ,R 
+θ 
+2
+​
+ ,m
+​
+ ,…,R 
+θ 
+d/2
+​
+ ,m
+​
+ )
+Com blocos de rotação bidimensionais individuais estruturados como:
+R 
+θ 
+i
+​
+ ,m
+​
+ =( 
+cos(mθ 
+i
+​
+ )
+sin(mθ 
+i
+​
+ )
+​
+  
+−sin(mθ 
+i
+​
+ )
+cos(mθ 
+i
+​
+ )
+​
+ )
+Onde as frequências θ 
+i
+​
+  seguem a lei de potência inversa de forma análoga à formulação sinusoidal clássica:
+θ 
+i
+​
+ =10000 
+− 
+d
+2(i−1)
+​
+ 
+ 
+A propriedade matemática do RoPE reside na sua capacidade de codificar a posição relativa entre os tokens no cálculo de produto escalar entre um Query na posição m e um Key na posição n [cite: 30, 32]. Devido à ortogonalidade das rotações bidimensionais, a transposta de R 
+Θ,m
+d
+​
+  equivale ao seu inverso com rotação negativa (R 
+Θ,−m
+d
+​
+ ) [cite: 30]. O produto interno resulta em:
+(RoPE(q,m)) 
+T
+ (RoPE(k,n))=(R 
+Θ,m
+d
+​
+ q) 
+T
+ (R 
+Θ,n
+d
+​
+ k)=q 
+T
+ (R 
+Θ,m
+d
+​
+ ) 
+T
+ R 
+Θ,n
+d
+​
+ k=q 
+T
+ R 
+Θ,n−m
+d
+​
+ k
+Essa equivalência demonstra que o score de alinhamento resultante entre o Query e o Key depende estritamente do intervalo espacial relativo n−m entre os dois tokens da sequência [cite: 30, 34]. O RoPE elimina a necessidade de embeddings posicionais aprendidos estáticos, suporta a extensão dinâmica da janela de contexto através de técnicas de interpolação e preserva a norma original dos vetores de projeção [cite: 18, 30, 31, 35].
+Blocos Estruturais e Fluxo de Informação
+Redes de Avanço Point-Wise Feed-Forward (FFN) e a Transição para SwiGLU
+Além das camadas de atenção, cada bloco do Transformer integra uma subcamada de processamento não linear constituída por uma rede de avanço totalmente conectada operada de maneira idêntica e independente para cada token da sequência (posição por posição) [cite: 3, 16, 19]. Na arquitetura original do Transformer, esta subcamada é composta por duas transformações lineares intercaladas por uma função de ativação não linear [cite: 3, 36, 37]:
+FFN(x)=max(0,xW 
+1
+​
+ +b 
+1
+​
+ )W 
+2
+​
+ +b 
+2
+​
+ 
+ou
+FFN(x)=GELU(xW 
+1
+​
+ +b 
+1
+​
+ )W 
+2
+​
+ +b 
+2
+​
+ 
+Nesta formulação clássica, o vetor de entrada de dimensão d 
+model
+​
+  é projetado para uma dimensão intermediária de expansão oculta de d 
+ff
+​
+ =4d 
+model
+​
+  antes de ser projetado de volta para d 
+model
+​
+  [cite: 37]. Em modelos modernos de grande porte, essa arquitetura de FFN foi substituída por variantes de Unidades Lineares Gated (Gated Linear Units - GLU), destacando-se a formulação SwiGLU [cite: 31, 36, 38].
+A camada SwiGLU altera a estrutura de avanço ao introduzir um caminho de filtragem multiplicativo em paralelo [cite: 36, 38]. Ela projeta o estado de entrada por meio de duas matrizes lineares simultâneas, aplicando a função de ativação SiLU (também conhecida como ativação Swish com β=1) em um dos ramos e multiplicando os resultados elemento a elemento (produto de Hadamard) [cite: 36, 38, 39]. A saída é então projetada de volta pela matriz de contração de dimensão [cite: 36, 40]:
+SwiGLU(x)=(SiLU(xW 
+G
+​
+ )⊙(xW 
+U
+​
+ ))W 
+D
+​
+ 
+Onde as matrizes de peso possuem as dimensões: W 
+G
+​
+ ,W 
+U
+​
+ ∈R 
+d 
+model
+​
+ ×d 
+ff
+′
+​
+ 
+  e W 
+D
+​
+ ∈R 
+d 
+ff
+′
+​
+ ×d 
+model
+​
+ 
+  [cite: 40]. Para manter a mesma paridade de parâmetros e o mesmo orçamento de operações de ponto flutuante (FLOPs) de uma rede FFN padrão de expansão 4d 
+model
+​
+ , a dimensão intermediária gated d 
+ff
+′
+​
+  é redefinida de forma comprimida [cite: 36, 38]:
+d 
+ff
+′
+​
+ ≈ 
+3
+8
+​
+ d 
+model
+​
+ 
+Esse mecanismo de filtragem dinâmica melhora o fluxo de gradiente e enriquece a capacidade de modelagem semântica, visto que um caminho neuronal tem a capacidade de atenuar ou amplificar as características processadas no caminho paralelo antes do mapeamento linear final [cite: 36, 41].
+Conexões Residuais e Dinâmicas de Normalização
+Para viabilizar o treinamento de arquiteturas profundas contendo dezenas ou centenas de camadas, o Transformer faz uso de conexões residuais (skip connections) seguidas por etapas de normalização de ativação [cite: 3, 18, 42]. Uma conexão residual adiciona a entrada original de uma camada diretamente ao resultado de seu sub-bloco operacional:
+y=x+Sublayer(x)
+Isso resulta em um caminho onde os gradientes podem fluir de volta diretamente pelas camadas iniciais do modelo durante a retropropagação, atenuando a ocorrência de desvanecimento de gradientes [cite: 42, 43].
+A organização espacial entre a conexão residual e a aplicação da normalização (Layer Normalization) define três dinâmicas estruturais distintas analisadas na literatura acadêmica:
+Post-Layer Normalization (Post-LN): Utilizado na formulação original do Transformer, aplica a normalização após a soma da conexão residual [cite: 8, 44]:
+x 
+l
+​
+ =LN(x 
+l−1
+​
+ +Sublayer(x 
+l−1
+​
+ ))
+Embora o Post-LN auxilie no controle da variância das ativações ao longo do caminho de avanço, o gradiente nas camadas profundas é escalonado de forma decrescente pelo Jacobiano da função de normalização, o que induz o desvanecimento de gradientes nas camadas iniciais próximas aos embeddings ao iniciar o treinamento [cite: 44, 45, 46, 47]. Para estabilizar a inicialização sob Post-LN, é obrigatório adotar taxas de aprendizado reduzidas acopladas a fases longas de aquecimento linear [cite: 18, 44].
+Pre-Layer Normalization (Pre-LN): Tornou-se o padrão em modelos como GPT-3, LLaMA e PaLM [cite: 18, 42, 46]. O Pre-LN aplica a normalização na entrada de cada subcamada antes do processamento [cite: 18, 46]:
+x 
+l
+​
+ =x 
+l−1
+​
+ +Sublayer(LN(x 
+l−1
+​
+ ))
+Essa alteração mantém o caminho principal da conexão residual livre de modificações de normalização [cite: 42]. Os gradientes fluem sem atenuação ao longo de todas as camadas, permitindo uma inicialização estável que dispensa o ajuste do warmup de taxa de aprendizado e reduz o tempo total de convergência [cite: 18, 42]. Contudo, o Pre-LN apresenta uma patologia em profundidades extremas: as ativações no caminho residual principal tendem a crescer de escala a cada bloco adicionado, gerando estados ocultos com magnitudes excessivas e variâncias elevadas [cite: 46, 48, 49]. Isso pode provocar colapso de representação (representation collapse), onde as camadas finais atuam apenas de forma incremental e redundante, limitando o ganho marginal de expressividade fornecido por dezenas de camadas empilhadas [cite: 48, 49].
+Peri-Layer Normalization (Peri-LN): Uma alternativa recente que aplica etapas de normalização em ambos os extremos do processamento (na entrada e na saída dos blocos internos) antes de incorporá-los ao caminho residual principal [cite: 46, 48]:
+x 
+l
+​
+ =x 
+l−1
+​
+ +LN(Sublayer(LN(x 
+l−1
+​
+ )))
+Essa disposição restringe a propagação exponencial de variância de forma análoga ao Post-LN, mas sem o colapso de gradiente característico desta variante [cite: 46, 48]. A análise de estabilidade assintótica indica que o Peri-LN produz representações mais diversas ao longo de toda a profundidade do modelo, garantindo o aproveitamento real do ganho de capacidade representacional fornecido por camadas profundas [cite: 46, 48].
+A tabela a seguir consolida as características das três principais estratégias de posicionamento de normalização de camada:
+Característica de Comparação
+Post-Layer Normalization (Post-LN)
+Pre-Layer Normalization (Pre-LN)
+Peri-Layer Normalization (Peri-LN)
+Posicionamento da Camada LN
+Aplicado na saída do bloco, após a conexão residual [cite: 8, 44].
+Aplicado na entrada do bloco de processamento [cite: 18, 46].
+Aplicado na entrada e na saída do bloco operacional [cite: 46, 48].
+Caminho da Conexão Residual
+Obstruído diretamente por sucessivas normalizações de camada [cite: 42, 44].
+Limpo, mantendo a identidade original ao longo da profundidade [cite: 42, 46].
+Protegido por normalizações internas que isolam os blocos [cite: 46].
+Estabilidade de Gradientes
+Propenso ao desvanecimento de gradiente nas camadas iniciais [cite: 44, 45].
+Estável durante inicialização, mas propensa a explosões locais [cite: 46, 50].
+Gradientes consistentes e invariantes ao tamanho de ativação [cite: 46, 48].
+Necessidade de Warmup
+Obrigatório warmup longo para evitar divergência inicial [cite: 18, 44].
+Dispensável; converge rápido com taxas normais [cite: 18, 42].
+Dispensável; tolera taxas elevadas desde o primeiro passo [cite: 18, 48].
+Diversidade de Representações
+Limitada pelo aprisionamento das primeiras camadas [cite: 47].
+Sujeito a colapso de representação em modelos profundos [cite: 48, 49].
+Elevada diversidade de sinal ao longo de toda a profundidade [cite: 46, 48].
+Normalização por Camada: LayerNorm versus RMSNorm
+Nas arquiteturas de aprendizado profundo convencionais, a normalização por lote (Batch Normalization) calcula estatísticas globais sobre o lote para normalizar as ativações [cite: 42]. No processamento de linguagem natural, as variações de comprimento das sequências e o tamanho limitado de lotes devido ao consumo de memória tornaram o Batch Normalization ineficiente [cite: 2, 42]. O Transformer estabeleceu o uso do Layer Normalization (LN), que calcula a média e a variância sobre todas as características do canal de embeddings de forma independente para cada token individual no lote de dados [cite: 38, 42]:
+LN(x)= 
+σ 
+2
+ +ϵ
+
+​
+ 
+x−μ
+​
+ ⊙γ+β
+Onde μ representa a média do vetor de ativação, σ 
+2
+  a sua variância, ϵ uma constante infinitesimal para estabilização aritmética e γ,β são parâmetros escalares aprendidos para ajuste de escala e deslocamento [cite: 38, 51].
+Para aumentar a eficiência em modelos de escala massiva, o algoritmo Root Mean Square Normalization (RMSNorm) foi introduzido como um substituto otimizado para o LayerNorm [cite: 31, 38, 51]. O RMSNorm assume que o comportamento das ativações centraliza-se em torno de zero, eliminando o cálculo de média e o recenteamento [cite: 18, 38]. A sua definição é formulada como:
+RMSNorm(x)= 
+RMS(x)+ϵ
+x
+​
+ ⊙γ
+Onde a raiz média quadrática (RMS) é dada por:
+RMS(x)= 
+d
+1
+​
+  
+i=1
+∑
+d
+​
+ x 
+i
+2
+​
+ 
+
+​
+ 
+A remoção da subtração da média μ e do parâmetro de deslocamento β reduz os acessos à memória DRAM na GPU [cite: 18, 38]. Essa modificação reduz o uso de memória associado a parâmetros de normalização e simplifica o fluxo de cálculos sem provocar perdas de acurácia ou prejudicar a estabilidade geral do modelo [cite: 18, 38].
+Evolução Arquitetural nos Large Language Models
+A arquitetura original do Transformer foi desenvolvida sob um design do tipo Encoder-Decoder voltado para tarefas de transdução de sequências, tais como tradução automática e sumarização condicional [cite: 3, 8, 52]. No entanto, conforme o campo de Large Language Models progrediu, o foco estrutural foi redirecionado para arquiteturas do tipo Decoder-Only [cite: 2, 17, 53]. A tabela a seguir descreve a lógica estrutural e o fluxo de dados em cada uma das três principais variações de design derivadas do Transformer clássico:
+Configuração de Bloco
+Estrutura Interna e Mecanismos de Atenção
+Fluxo e Dinâmica de Dados
+Casos de Uso e Modelos de Referência
+Encoder-Only
+Pilha de camadas de auto-atenção bidirecionais livres de mascaramento e subcamadas FFN [cite: 3, 8, 52].
+Processa a sequência completa em paralelo de forma não-causal, permitindo que cada token atenda a todas as posições anteriores e subsequentes [cite: 13, 52].
+Ideal para tarefas de extração de representação contextualizada, classificação, rotulação e busca de informações (ex: BERT, modelos de embedding para RAG) [cite: 13, 53].
+Decoder-Only
+Pilha de camadas de auto-atenção unidirecionais com mascaramento causal rígido e subcamadas FFN [cite: 3, 17, 52].
+Processamento autoregressivo onde cada token gerado é realimentado como entrada; a máscara causal impede que tokens olhem para posições futuras [cite: 3, 22, 52].
+Padrão em modelos de geração de texto generativo massivo, agentes conversacionais e assistentes de código (ex: GPT, LLaMA, Mistral, Qwen, DeepSeek) [cite: 22, 31].
+Encoder-Decoder
+Bloco codificador bidirecional acoplado a um bloco decodificador contendo camadas de atenção cruzada (Cross-Attention) [cite: 3, 52].
+O codificador processa a sequência de origem de forma livre; o decodificador usa as saídas do codificador como Keys e Values no cálculo da atenção cruzada para gerar a saída [cite: 8, 52].
+Excelente para tarefas de mapeamento condicional de sequência para sequência, tradução interlingual e reescrita de código (ex: T5, BART) [cite: 22, 54].
+O Gargalo de Inferência e o Cache KV
+Durante o processo de inferência autoregressiva em decodificadores de Large Language Models, a geração de cada novo token exige o cálculo iterativo passo a passo de auto-atenção sobre todos os tokens já processados na sequência de contexto [cite: 25, 31]. Para evitar a recomputação contínua das projeções de chave e valor desses tokens passados a cada iteração, as chaves e valores calculados nas camadas anteriores são armazenados em um cache dinâmico de memória de GPU, denominado Cache KV [cite: 25, 31, 55].
+Apesar de otimizar o tempo de computação, o Cache KV escala linearmente com o comprimento da sequência e com a dimensão do modelo, criando um gargalo de capacidade de memória e largura de banda de E/S na GPU [cite: 23, 25, 31]. Para mitigar essa restrição, foram propostas variações na projeção de cabeças de atenção [cite: 24, 56]:
+Multi-Query Attention (MQA): Mantém H cabeças exclusivas para projeção de Queries, mas condensa as projeções de chaves e valores a apenas uma cabeça compartilhada para toda a camada [cite: 24, 25, 56]. Embora consiga reduzir o Cache KV de forma drástica, o compartilhamento uniforme degrada a expressividade do modelo em tarefas que exigem relações contextuais detalhadas e precisão sintática apurada [cite: 24, 55, 56].
+Grouped-Query Attention (GQA): Proposto como uma generalização e meio termo entre MHA e MQA, o GQA divide as H cabeças de Queries em G grupos distintos [cite: 24, 56]. Todas as cabeças de Queries pertencentes a um mesmo grupo compartilham uma única cabeça dedicada para a projeção de Key e Value [cite: 25, 55, 56].
+O GQA atua como uma interpolação paramétrica: se configurarmos G=H, reaveremos a estrutura do Multi-Head Attention clássico; se configurarmos G=1, obteremos o design do Multi-Query Attention [cite: 24, 56]. Ao balancear a quantidade de grupos de forma coerente com o particionamento físico das GPUs de processamento paralelo, o GQA obtém velocidades de geração e eficiência de Cache KV próximas ao MQA, mantendo o nível de fidelidade e acurácia representacional característico do MHA de dimensão completa [cite: 31, 55, 56].
+Otimizações de E/S de Hardware: O Impacto do FlashAttention
+Mesmo após a mitigação do Cache KV, o cálculo da auto-atenção padrão apresenta um custo computacional decorrente do manuseio da matriz de alinhamento S=softmax( 
+d 
+k
+​
+ 
+
+​
+ 
+QK 
+T
+ 
+​
+ ), que demanda memória e operações que crescem de forma quadrática O(N 
+2
+ ) em relação ao comprimento da sequência N [cite: 57, 58]. O gargalo físico não advém exclusivamente do número de operações matemáticas de ponto flutuante, mas sim da transferência repetida de dados (memory bandwidth bottlenecks) entre a memória global da GPU (DRAM de alta largura de banda - High Bandwidth Memory ou HBM) e a memória de cache estática on-chip ultra-rápida (SRAM) integrada aos multiprocessadores de streaming (SMs) [cite: 57, 58, 59].
+O algoritmo FlashAttention reorganizou estruturalmente a computação da auto-atenção, tornando o processo ciente do fluxo de entrada e saída (E/S) física na arquitetura de memória das GPUs [cite: 57, 58]. O FlashAttention otimiza esse fluxo por meio de duas premissas centrais de design [cite: 58, 60]:
+Blocos de Processamento por Divisão de Dados (Tiling)
+O algoritmo divide as matrizes de Query, Key e Value em blocos menores com dimensões dimensionadas para caber dentro do limite físico da memória cache SRAM interna [cite: 57, 58, 60]. Em vez de computar os produtos de afinidade para a sequência inteira e materializar a matriz intermediária gigante de tamanho N×N na HBM lenta, o FlashAttention lê blocos correspondentes da HBM diretamente para a SRAM e calcula a atenção local para cada bloco incremental [cite: 57, 58, 60].
+A computação correta da função softmax de forma incremental ao longo dos blocos exige a reconfiguração matemática do operador, visto que a normalização clássica depende do somatório global de termos exponenciais e do valor máximo global [cite: 58, 61]. O FlashAttention adota uma formulação de Softmax Online baseada no controle de variáveis de normalização correntes [cite: 61]. O algoritmo mantém um vetor dinâmico atualizado continuamente com o valor máximo local observado até o momento (m) e a soma acumulada rescalonada dos termos exponenciais (l) [cite: 59, 61]. Para cada novo bloco de dados importado da HBM para SRAM, as saídas parciais são multiplicadas pelo fator exponencial de ajuste corretivo para garantir a integridade aritmética idêntica ao cálculo global tradicional do softmax [cite: 58, 59, 61].
+  HBM (Memória Global Lenta - GPU DRAM) [Q, K, V]
+       │             ▲
+       │             │  (Escrita direta do resultado final contextualizado 'O')
+       │             │
+  ┌────▼─────────────┴──────────────────────────────────────────────────────┐
+  │                           SRAM (SRAM On-SM Ultra-Rápida)                 │
+  │                                                                         │
+  │  ┌──────────────┐   ┌──────────────┐                                    │
+  │  │ Bloco Qi     │   │ Bloco Kj     │ ──┐                                │
+  │  └──────────────┘   └──────────────┘   │ (Produto Escalar local)        │
+  │                                        ▼                                │
+  │                                ┌──────────────┐                         │
+  │                                │   Scores S   │                         │
+  │                                └──────┬───────┘                         │
+  │                                       │ (Normalização Online via m e l) │
+  │                                       ▼                                 │
+  │  ┌──────────────┐              ┌──────────────┐                         │
+  │  │ Bloco Vj     │ ────────────►│  Atenção P   │                         │
+  │  └──────────────┘              └──────┬───────┘                         │
+  │                                       │ (Ponderação e Acúmulo de O_temp)│
+  │                                       ▼                                 │
+  │                                ┌──────────────┐                         │
+  │                                │ Vetor O_temp │                         │
+  │                                └──────────────┘                         │
+  └─────────────────────────────────────────────────────────────────────────┘
+Recomputação Estratégica
+Durante a fase de retropropagação (backward pass), o cálculo dos gradientes exige o acesso aos scores de atenção computados na fase de avanço [cite: 59, 60]. Armazenar a matriz completa de tamanho N×N na memória HBM durante a etapa de avanço para reuso posterior inviabilizaria os ganhos de espaço físico de armazenamento [cite: 58, 60].
+O FlashAttention resolve esse dilema abrindo mão do armazenamento de intermediários em HBM [cite: 58, 60]. Em vez de manter a totalidade dos scores de atenção em disco, o algoritmo armazena as estatísticas reduzidas do softmax de tamanho compacto O(N) (os vetores parciais m e l) calculadas no passo anterior [cite: 58, 60]. No passo de retropropagação, o FlashAttention simplesmente recomputa a matriz de atenção de forma dinâmica em SRAM, bloco por bloco, resgatando as referências exatas através dos metadados de estatística armazenados [cite: 58, 60].
+Esse intercâmbio de design (troca de acessos de leitura/escrita na HBM por ciclos de processamento computacional extra em SRAM) otimiza o throughput de processamento de GPUs [cite: 58, 60]. O FlashAttention viabilizou o treinamento de Large Language Models configurados com janelas de contexto de dezenas ou centenas de milhares de tokens, servindo como a fundação de infraestrutura dos principais sistemas de inteligência artificial generativa contemporâneos [cite: 31, 57, 60].
+Recursos Educacionais Gratuitos e Materiais de Referência
+Para os profissionais que buscam aprofundar-se tanto na implementação prática quanto nas análises teóricas da arquitetura Transformer, diversos recursos de nível acadêmico e técnico estão disponíveis gratuitamente na internet. A tabela a seguir consolida os materiais mais referenciados por centros universitários e pela comunidade de desenvolvimento em inteligência artificial:
+Nome do Recurso / Curso
+Produtor / Universidade
+Formato de Conteúdo
+Foco Temático e Abordagem
+The Annotated Transformer
+Harvard NLP Group [cite: 8, 62]
+Código Comentado & Caderno Interativo (Jupyter Notebook / Google Colab) [cite: 10, 52]
+Oferece uma implementação linha por linha do artigo "Attention Is All You Need" escrita em PyTorch, traduzindo o formalismo matemático diretamente em código computacional limpo e executável [cite: 8, 10, 52].
+Stanford CS224n: Natural Language Processing with Deep Learning
+Universidade de Stanford (Diyi Yang, John Hewitt) [cite: 5, 54]
+Slides de Aulas, Notas de Estudo, Tarefas em PDF e Gravações de Vídeo Completas [cite: 5, 6, 26]
+Fornece fundamentação teórica rigorosa sobre a transição de recorrências para auto-atenção, detalhes de decodificação posicional e análise matemática de propriedades de atenção de múltiplas cabeças [cite: 5, 6, 15].
+Visualizing Attention, a Transformer's Heart
+Canal 3Blue1Brown (Grant Sanderson) [cite: 63, 64]
+Vídeos Educacionais com Animações Computacionais Interativas [cite: 64, 65]
+Explica o mecanismo de auto-atenção por meio de representações geométricas e espaciais intuitivas, ilustrando o movimento dinâmico dos vetores de embeddings na rede [cite: 20, 21, 64].
+The Illustrated Transformer / Illustrated GPT-2
+Jay Alammar [cite: 17, 19]
+Blog Técnico Ilustrado com Diagramas de Fluxo de Dados [cite: 16, 19]
+Apresenta uma quebra didática e visual das barreiras do Transformer, descrevendo detalhadamente a passagem de tensores através dos sub-blocos e o comportamento de mascaramento causal [cite: 16, 17, 19].
+StatQuest: Transformers, Clearly Explained
+Josh Starmer [cite: 53, 66]
+Vídeos Explicativos Passo a Passo [cite: 13, 66]
+Decompõe as operações matriciais do Transformer (multiplicações, produtos escalares de projeções e aplicação de softmax) em explicações numéricas simplificadas voltadas para o entendimento conceitual [cite: 13, 53, 66].
+Yannic Kilcher Video Papers Walkthroughs
+Yannic Kilcher [cite: 67, 68]
+Gravações de Vídeo de Revisão de Artigos Científicos [cite: 7, 69]
+Realiza uma leitura analítica detalhada dos principais artigos acadêmicos sobre atenção e redes de transformers, discutindo limitações computacionais, vantagens de paralelização e caminhos de fluxo de gradientes [cite: 7, 68, 69].
+Attention Is All You Need | alphaXiv, https://www.alphaxiv.org/abs/1706.03762
+Transformer (deep learning) - Wikipedia, https://en.wikipedia.org/wiki/Transformer_(deep_learning)
+Attention Is All You Need - arXiv, https://arxiv.org/html/1706.03762v7
+Self-attention and transformers - Herman Kamper, https://www.kamperh.com/nlp817/notes/11_transformers_notes.pdf
+Attention and Transformers - Natural Language Processing with Deep Learning CS224N/Ling284, https://web.stanford.edu/class/cs224n/slides_w26/cs224n-2026-lecture05-transformers.pdf
+Natural Language Processing with Deep Learning CS224N/Ling284, https://web.stanford.edu/class/cs224n/slides/cs224n-spr2024-lecture08-transformers.pdf
+Attention Is All You Need - YouTube, https://www.youtube.com/watch?v=iDulhoQ2pro
+The Annotated Transformer - Harvard NLP, https://nlp.seas.harvard.edu/2018/04/03/attention.html
+CPSC 440: Machine Learning - UBC Computer Science, https://www.cs.ubc.ca/~dsuth/440/22w2/slides/11-attention.pdf
+The Annotated Transformer - Harvard NLP, http://nlp.seas.harvard.edu/2018/04/01/attention.html
+[1706.03762] Attention Is All You Need - arXiv, https://arxiv.org/abs/1706.03762
+What is grouped query attention (GQA)? - IBM, https://www.ibm.com/think/topics/grouped-query-attention
+StatQuest on DeepLearning.AI!!! Check out my short course on attention! - YouTube, https://www.youtube.com/shorts/_kstkMF-lQQ
+Transformers Demystified: How Attention Became the Engine of Modern AI | by Bahadır AKDEMİR | Medium, https://medium.com/@akdemir_bahadir/transformers-demystified-how-attention-became-the-engine-of-modern-ai-d0967e0ecbd0
+CS 224N Spring 2024 Assignment 4 Self-Attention, Transformers, and Pretraining, https://web.stanford.edu/class/archive/cs/cs224n/cs224n.1246/assignments/a4_spr24_student_handout.pdf
+The Illustrated Transformer - Jay Alammar, https://jalammar.github.io/illustrated-transformer/
+The Illustrated GPT-2 (Visualizing Transformer Language Models) - Jay Alammar, https://jalammar.github.io/illustrated-gpt2/
+Modern Transformer Architecture: RoPE, QK Norm, and Design Choices | José David Baena, https://josedavidbaena.com/blog/nanochat/modern-transformer-architecture-rope-qk-norm
+The Illustrated Transformer | PDF - Scribd, https://www.scribd.com/document/967751693/The-Illustrated-Transformer
+Transformers, the tech behind LLMs | Deep Learn... - 3Blue1Brown, https://www.3blue1brown.com/lessons/gpt/
+Attention in Transformers. 3Blue1Brown Infographic Summary | by Rohan Kotwani | Lazy by Design | Medium, https://medium.com/lazy-by-design/attention-in-transformers-3blue1brown-fbba4e826ab4
+“The Illustrated Transformer” (Jay Alammar) in a NUT SHELL | by Learn With Vignesh, https://medium.com/@jersy718/the-illustrated-transformer-jay-alammar-in-a-nut-shell-3b5d27225270
+Grouped Query Attention Performance Theoretical Analysis - Lei Mao's Log Book, https://leimao.github.io/blog/Grouped-Query-Attention-Performance-Theoretical-Analysis/
+Demystifying GQA — Grouped Query Attention for Efficient LLM Pre-training - Medium, https://medium.com/data-science/demystifying-gqa-grouped-query-attention-3fb97b678e4a
+Introduction to KV Cache Optimization Using Grouped Query Attention - PyImageSearch, https://pyimagesearch.com/2025/10/06/introduction-to-kv-cache-optimization-using-grouped-query-attention/
+CS 224N: Assignment 5: Self-Attention, Transformers, and Pretraining, https://web.stanford.edu/class/archive/cs/cs224n/cs224n.1234/assignments/a5.pdf
+GitHub - xuhuizhan5/roformer-overview, https://github.com/xuhuizhan5/roformer-overview
+Understanding Positional Embeddings in Transformers: From Absolute to Rotary, https://towardsdatascience.com/understanding-positional-embeddings-in-transformers-from-absolute-to-rotary-31c082e16b26/
+The Illustrated Transformer: Jay Alammar's Classic, Read and Highlighted - YouTube, https://www.youtube.com/watch?v=hVEo76eZmpo
+Math Behind RoPE (Rotary Position Embedding) - Outcome School, https://outcomeschool.com/blog/math-behind-rope-rotary-position-embedding
+GPT-OSS Architecture Made Easy: Why This New Model is So Efficient! | by Soumyajit Swain | Medium, https://medium.com/@soumyajit.swain/gpt-oss-architecture-made-easy-why-this-new-model-is-so-efficient-1b788023140f
+[2104.09864] RoFormer: Enhanced Transformer with Rotary Position Embedding - ar5iv, https://ar5iv.labs.arxiv.org/html/2104.09864
+Efficient Matrix Implementation for Rotary Position Embedding - arXiv, https://arxiv.org/pdf/2604.09742
+N-Dimensional Rotatory Position Embedding - Emergent Mind, https://www.emergentmind.com/topics/n-dimensional-rotatory-position-embedding
+Understanding Positional Embeddings in Transformers (with Intuition and Examples) | by Aman Vasisht | Towards AI, https://pub.towardsai.net/understanding-positional-embeddings-in-transformers-with-intuition-and-examples-bfd88cedd4c4
+What is SwiGLU, and why is it common in modern LLM feed-forward layers?, https://sebastianraschka.com/faq/docs/swiglu-modern-llms.html
+Feed-Forward Networks in LLMs - Outcome School, https://outcomeschool.com/blog/feed-forward-networks-in-llms
+Transformer Design Guide (Part 2: Modern Architecture) - Rohit Bandaru, https://rohitbandaru.github.io/blog/Transformer-Design-Guide-Pt2/
+SwiGLU Activation Function in Transformers - Emergent Mind, https://www.emergentmind.com/topics/swiglu-activation-function
+Efficient Attribution for SwiGLU-Transformers through Layer-Wise Target Propagation - arXiv, https://arxiv.org/html/2603.19742v1
+What is SwiGLU? Activation Functions Explained - Ultralytics, https://www.ultralytics.com/glossary/swiglu
+Residual Connections and Normalization in Transformers — RMSNorm, LayerNorm, DyT, https://medium.com/@wasowski.jarek/a-decade-of-misplaced-sacred-cows-in-neural-networks-residuals-norms-1a4f85749a0d
+Attention is all you need || Transformers Explained || Quick Explained - YouTube, https://www.youtube.com/watch?v=66seIToeguE
+Post-LayerNorm in Transformers - Emergent Mind, https://www.emergentmind.com/topics/post-layernorm-post-ln
+B2T Connection: Serving Stability and Performance in Deep Transformers - ACL Anthology, https://aclanthology.org/2023.findings-acl.192/
+Peri-LN: Revisiting Layer Normalization in the Transformer Architecture - arXiv, https://arxiv.org/html/2502.02732v1
+Mix-LN: Unleashing the Power of Deep Layers by Combining Pre-LN and Post-LN - arXiv, https://arxiv.org/html/2412.13795v1
+Stability of Transformers under Layer Normalization - arXiv, https://arxiv.org/html/2510.09904v2
+Depth 1 -- Understanding Pre-LN and Post-LN | Ziming Liu, https://kindxiaoming.github.io/blog/2026/depth-1/
+Impact of Layer Norm on Memorization and Generalization in Transformers - NIPS, https://proceedings.neurips.cc/paper_files/paper/2025/file/6f7d90b1198fec96defd80b5ebd5bc81-Paper-Conference.pdf
+Supernova: Achieving More with Less in Transformer Architectures - arXiv, https://arxiv.org/html/2507.15773v2
+AnnotatedTransformer.ipynb - Google Colab, https://colab.research.google.com/github/harvardnlp/annotated-transformer/blob/master/AnnotatedTransformer.ipynb
+Decoder-Only Transformers, ChatGPTs specific Transformer, Clearly Explained!!! - YouTube, https://www.youtube.com/watch?v=bQ5BoolX9Ag
+Natural Language Processing with Deep Learning CS224N/Ling284 - Stanford University, https://web.stanford.edu/class/archive/cs/cs224n/cs224n.1224/slides/cs224n-2022-lecture10-pretraining.pdf
+Grouped-Query Attention (GQA) - rasbt/LLMs-from-scratch - GitHub, https://github.com/rasbt/LLMs-from-scratch/blob/main/ch04/04_gqa/README.md
+Grouped Query Attention (GQA) - GeeksforGeeks, https://www.geeksforgeeks.org/deep-learning/grouped-query-attention-gqa/
+Primers • FlashAttention - Aman's AI Journal, https://aman.ai/primers/ai/flashattention/
+How FlashAttention Eliminates Transformer Memory Bottlenecks - Galileo AI, https://galileo.ai/blog/stanford-flashattention-algorithm
+FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning, https://www.zhongzhuzhou.org/blog/2026-05-24-flashattention2-technical-review-en/
+FlashAttention 1/2/3: Transformer attention optimizations - ALLPCB, https://www.allpcb.com/allelectrohub/flashattention-123-transformer-attention-optimizations
+Reimplementing FlashAttention for performance and giggles | AmineDiro - Amine Dirhoussi, https://aminediro.com/posts/flash_attn/
+GitHub - harvardnlp/annotated-transformer: An annotated implementation of the Transformer paper., https://github.com/harvardnlp/annotated-transformer
+Attention in transformers, visually explained | Chapter 6, Deep Learning : r/LocalLLaMA, https://www.reddit.com/r/LocalLLaMA/comments/1c23vn4/attention_in_transformers_visually_explained/
+3Blue1Brown explainer video for Attention in Tranformers, the basis of ChatGPT, https://groups.google.com/g/rssc-list/c/JB_5z5sY8QQ
+Visual Introduction to Transformers and GPTs - Deep Learning Chapter 5 - Class Central, https://www.classcentral.com/course/youtube-but-what-is-a-gpt-visual-intro-to-transformers-deep-learning-chapter-5-287857
+Videos!!! - StatQuest!!!, https://statquest.org/video_index.html
+Yannic Kilcher - YouTube, https://www.youtube.com/c/YannicKilcher
+Simplifying Complex Ideas with Yannic Kilcher - DagsHub, https://dagshub.com/blog/simplifying-complex-ideas-with-yannic-kilcher/
+Free Video: Attention Is All You Need from Yannic Kilcher | Class Central, https://www.classcentral.com/course/youtube-attention-is-all-you-need-162647
